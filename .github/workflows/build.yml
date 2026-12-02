@@ -13,7 +13,7 @@ jobs:
           KS_B64: ${{ secrets.KS_B64 }}
           KS_PASS: ${{ secrets.KS_PASS }}
         run: |
-          unzip -q src.zip -d work
+          mkdir work && base64 -d pkg2.b64 | tar xz -C work
           cd work
           ./build.sh
           cp ARDE-Translator-v1.apk ../
