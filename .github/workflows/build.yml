@@ -3,32 +3,11 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - 'pkg2.b64'
-      - 'mlkit.b64'
-      - '.github/workflows/build.yml'
+      - 'trigger.txt'
 permissions:
   contents: write
 jobs:
-  bergamot:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build APK
-        env:
-          KS_B64: ${{ secrets.KS_B64 }}
-          KS_PASS: ${{ secrets.KS_PASS }}
-        run: |
-          mkdir work && base64 -d pkg2.b64 | tar xz -C work
-          cd work
-          ./build.sh
-          cp ARDE-Translator.apk ../ARDE-Translator-v1.1.apk
-      - name: Release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release delete v1.1 --cleanup-tag -y || true
-          gh release create v1.1 ARDE-Translator-v1.1.apk --title "AR-DE Translator v1.1 (Mozilla, fully offline)" --notes "Fixes: auto-detects Arabic or German and switches direction, better dictionary lookup, clear status and error messages. Fully offline."
-  mlkit:
+  build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -45,13 +24,22 @@ jobs:
           KS_PASS: ${{ secrets.KS_PASS }}
         run: |
           mkdir mk && base64 -d mlkit.b64 | tar xz -C mk
+          mkdir -p mk/app/src/main/assets
+          cat dict.b64.0 data/data/dict.b64.1 data/data/dict.b64.2 dict.b64.3 dict.b64.4 dict.b64.5 | base64 -d | xz -d > mk/app/src/main/assets/dict.json
+          ls -l mk/app/src/main/assets/dict.json
           echo "$KS_B64" | base64 -d > /tmp/ks.jks
           cd mk
           KS_PATH=/tmp/ks.jks gradle --no-daemon :app:assembleRelease
-          cp app/build/outputs/apk/release/app-release.apk ../ARDE-Translator-Google-v1.apk
+          cp app/build/outputs/apk/release/app-release.apk ../ARDE.apk
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release delete v1.1-google --cleanup-tag -y || true
-          gh release create v1.1-google ARDE-Translator-Google-v1.apk --title "AR-DE Translator (Google ML Kit)" --notes "Google ML Kit variant. One-time language pack download (needs internet once), then fully offline."
+          TAG=$(head -1 trigger.txt | tr -d ' \r\n')
+          gh release delete "$TAG" --cleanup-tag -y || true
+          if [ "$TAG" = "preview" ]; then
+            gh release create "$TAG" ARDE.apk --prerelease --title "ARDE (preview)" --notes "Preview build."
+          else
+            for old in v1.0 v1.1 v1.1-google; do gh release delete "$old" --cleanup-tag -y || true; done
+            gh release create "$TAG" ARDE.apk --title "ARDE $TAG" --notes "ARDE: Arabic-German translator. One-time language pack download, then offline. Word dictionary included."
+          fi
