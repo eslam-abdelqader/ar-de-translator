@@ -4,11 +4,12 @@ on:
   push:
     paths:
       - 'pkg2.b64'
+      - 'mlkit.b64'
       - '.github/workflows/build.yml'
 permissions:
   contents: write
 jobs:
-  build:
+  bergamot:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -20,9 +21,35 @@ jobs:
           mkdir work && base64 -d pkg2.b64 | tar xz -C work
           cd work
           ./build.sh
-          cp ARDE-Translator-v1.apk ../
+          cp ARDE-Translator.apk ../ARDE-Translator-v1.1.apk
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v1.0 ARDE-Translator-v1.apk --title "AR-DE Translator v1.0" --notes "Offline Arabic-German translator. Download the APK and install it on Android. Works fully offline."
+          gh release create v1.1 ARDE-Translator-v1.1.apk --title "AR-DE Translator v1.1 (Mozilla, fully offline)" --notes "Fixes: auto-detects Arabic or German and switches direction, better dictionary lookup, clear status and error messages. Fully offline."
+  mlkit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.5'
+      - name: Build APK
+        env:
+          KS_B64: ${{ secrets.KS_B64 }}
+          KS_PASS: ${{ secrets.KS_PASS }}
+        run: |
+          mkdir mk && base64 -d mlkit.b64 | tar xz -C mk
+          echo "$KS_B64" | base64 -d > /tmp/ks.jks
+          cd mk
+          KS_PATH=/tmp/ks.jks gradle --no-daemon :app:assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk ../ARDE-Translator-Google-v1.apk
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v1.1-google ARDE-Translator-Google-v1.apk --title "AR-DE Translator (Google ML Kit)" --notes "Google ML Kit variant. One-time language pack download (needs internet once), then fully offline."
