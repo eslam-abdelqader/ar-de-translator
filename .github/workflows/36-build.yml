@@ -1,0 +1,44 @@
+name: build-preview
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/1-build.yml'
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.5'
+      - name: Build APK
+        env:
+          KS_B64: ${{ secrets.KS_B64 }}
+          KS_PASS: ${{ secrets.KS_PASS }}
+        run: |
+          mkdir mk && base64 -d 35-mlkit.b64 | tar xz -C mk
+          mkdir -p mk/app/src/main/assets
+          cat $(ls *-dx* | sort -n) | base64 -d | xz -d > mk/app/src/main/assets/dict.txt
+          ls -l mk/app/src/main/assets/dict.txt; wc -l mk/app/src/main/assets/dict.txt
+          echo "$KS_B64" | base64 -d > /tmp/ks.jks
+          cd mk
+          KS_PATH=/tmp/ks.jks gradle --no-daemon :app:assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk ../Uebersetzung.apk
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG=preview
+          for old in preview v1.0 v1.1 v1.1-google; do gh release delete "$old" --cleanup-tag -y || true; done
+          if [ "$TAG" = "preview" ]; then
+            gh release create "$TAG" Uebersetzung.apk --prerelease --latest=false --title "Übersetzung preview" --notes "نسخة تجريبية"
+          else
+            gh release create "$TAG" Uebersetzung.apk --title "Übersetzung $TAG" --notes "مترجم عربي ألماني يعمل بدون إنترنت."
+          fi
