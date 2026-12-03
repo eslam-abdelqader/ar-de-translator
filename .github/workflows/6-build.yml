@@ -1,0 +1,76 @@
+name: build-app
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'release tag (preview = pre-release)'
+        default: 'preview'
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.5'
+      - name: Build APK
+        env:
+          KS_B64: ${{ secrets.KS_B64 }}
+          KS_PASS: ${{ secrets.KS_PASS }}
+        run: |
+          S=$(ls -d src-v* | sort -V | tail -1)
+          D=$(ls -d dict-v* | sort -V | tail -1)
+          echo "source $S dict $D"
+          SF=$(for f in $(find $S -name '*mlkit.b64'); do echo "$(basename $f | cut -d- -f1) $f"; done | sort -n | tail -1 | cut -d' ' -f2)
+          echo "src file $SF"
+          mkdir mk && base64 -d $SF | tar xz -C mk
+          mkdir -p mk/app/src/main/assets
+          for f in $(find $D -type f -name '*-dy*'); do b=$(basename $f); echo "${b%%-*} ${b#*-} $f"; done | sort -n | awk '{last[$2]=$3} END{for(k in last) print k, last[k]}' | sort | cut -d' ' -f2 > chunks.txt
+          wc -l chunks.txt
+          cat $(cat chunks.txt) | base64 -d | xz -d > mk/app/src/main/assets/dict.txt
+          wc -l mk/app/src/main/assets/dict.txt
+          OV=$(for f in $(find src-v* -name '*ov.json'); do echo "$(basename $f | cut -d- -f1) $f"; done | sort -n | tail -1 | cut -d' ' -f2)
+          echo "overlay file $OV"
+          QZ=$(for f in $(find src-v* -name '*quiz.json'); do echo "$(basename $f | cut -d- -f1) $f"; done | sort -n | tail -1 | cut -d' ' -f2)
+          echo "quiz file $QZ"
+          cp "$QZ" mk/app/src/main/assets/quiz.json
+          python3 - "$OV" <<'PY'
+          import json,sys
+          ov=json.load(open(sys.argv[1],encoding='utf8'))
+          p='mk/app/src/main/assets/dict.txt'
+          out=[];n=0
+          for l in open(p,encoding='utf8'):
+              w,j=l.rstrip('\n').split('\t',1)
+              if w in ov:
+                  d=json.loads(j)
+                  for i,t in ov[w].items():
+                      x=d['s'][int(i)]
+                      while len(x)<7: x.append("")
+                      x[4]=t;x[6]=1;n+=1
+                  j=json.dumps(d,ensure_ascii=False,separators=(',',':'))
+              out.append(w+'\t'+j+'\n')
+          open(p,'w',encoding='utf8').write(''.join(out))
+          print('overlay senses applied',n)
+          PY
+          echo "$KS_B64" | base64 -d > /tmp/ks.jks
+          cd mk
+          KS_PATH=/tmp/ks.jks gradle --no-daemon :app:assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk ../Uebersetzung.apk
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          [ -n "$TAG" ] || TAG=preview
+          gh release delete preview --cleanup-tag -y || true
+          if [ "$TAG" = "preview" ]; then
+            gh release create preview Uebersetzung.apk --prerelease --latest=false --title "Übersetzung preview" --notes "test build"
+          else
+            gh release create "$TAG" Uebersetzung.apk --title "Übersetzung $TAG" --notes "مترجم عربي ألماني يعمل بدون إنترنت."
+          fi
