@@ -36,14 +36,17 @@ jobs:
           wc -l chunks.txt
           cat $(cat chunks.txt) | base64 -d | xz -d > mk/app/src/main/assets/dict.txt
           wc -l mk/app/src/main/assets/dict.txt
-          OV=$(for f in $(find src-v* -name '*ov.json'); do echo "$(basename $f | cut -d- -f1) $f"; done | sort -n | tail -1 | cut -d' ' -f2)
+          OV=$(for f in $(find src-v* -name '*ov.json'); do echo "$(basename $f | cut -d- -f1) $f"; done | sort -n | awk '$1>=60{print $2}' | tr '\n' ' ')
           echo "overlay file $OV"
           QZ=$(for f in $(find src-v* -name '*quiz.json'); do echo "$(basename $f | cut -d- -f1) $f"; done | sort -n | tail -1 | cut -d' ' -f2)
           echo "quiz file $QZ"
           cp "$QZ" mk/app/src/main/assets/quiz.json
-          python3 - "$OV" <<'PY'
+          python3 - $OV <<'PY'
           import json,sys
-          ov=json.load(open(sys.argv[1],encoding='utf8'))
+          ov={}
+          for fn in sys.argv[1:]:
+              ov.update(json.load(open(fn,encoding='utf8')))
+          print('overlay files',len(sys.argv)-1,'words',len(ov))
           p='mk/app/src/main/assets/dict.txt'
           out=[];n=0
           for l in open(p,encoding='utf8'):
